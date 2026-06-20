@@ -22,7 +22,7 @@ export default function AdminOrdersPage() {
         }
       });
       const data = await res.json();
-      setOrders(data);
+      setOrders(data.orders || data);
     } catch (error) {
       console.error("Failed to fetch orders:", error);
       toast.error("Failed to fetch orders.");

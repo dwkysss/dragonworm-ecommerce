@@ -13,35 +13,29 @@ interface HeroConfig {
   imageUrl: string;
 }
 
-export default function HeroBanner() {
-  const [config, setConfig] = useState<HeroConfig | null>(null);
+import Image from "next/image";
 
-  useEffect(() => {
-    fetch("http://localhost:5000/api/config/hero")
-      .then(res => res.json())
-      .then(data => setConfig(data))
-      .catch(err => console.error("Error fetching hero config:", err));
-  }, []);
+interface HeroBannerProps {
+  config: HeroConfig;
+}
 
+export default function HeroBanner({ config }: HeroBannerProps) {
   const titleLines = config ? config.title.split('\n') : ["Define", "Your Street."];
 
   return (
     <div className="relative h-screen min-h-[600px] w-full flex items-center justify-center overflow-hidden bg-black text-white">
-      {/* Background Image with Parallax Effect */}
-      <motion.div 
-        className="absolute inset-0 z-0 opacity-50"
-        initial={{ scale: 1.1 }}
-        whileInView={{ scale: 1 }}
-        viewport={{ once: false }}
-        transition={{ duration: 1.5, ease: "easeOut" }}
-      >
-        <img 
+      {/* Background Image */}
+      <div className="absolute inset-0 z-0 opacity-50">
+        <Image 
           src={config?.imageUrl || "https://images.unsplash.com/photo-1552374196-1ab2a1c593e8?q=80&w=2400&auto=format&fit=crop"} 
           alt="Hero background" 
-          className="w-full h-full object-cover object-top"
+          fill
+          priority={true}
+          sizes="100vw"
+          className="object-cover object-top"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
-      </motion.div>
+      </div>
 
       {/* Content */}
       <div className="container relative z-10 px-4 text-center mt-20">

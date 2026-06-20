@@ -65,10 +65,12 @@ export default function CartDrawer() {
                 <div key={item.cartItemId} className="flex gap-4 border-b border-[var(--border)] pb-6 last:border-0 last:pb-0">
                   {/* Image */}
                   <div className="w-24 h-32 relative bg-gray-100 flex-shrink-0">
-                    <img 
-                      src={item.image} 
+                    <Image 
+                      src={item.image || "/placeholder.jpg"} 
                       alt={item.name} 
-                      className="absolute inset-0 w-full h-full object-cover"
+                      fill
+                      sizes="96px"
+                      className="object-cover"
                     />
                   </div>
                   

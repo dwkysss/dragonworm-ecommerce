@@ -34,7 +34,8 @@ export default function CategoryPage() {
         if (!res.ok) throw new Error("Failed to fetch");
         return res.json();
       })
-      .then((data: Product[]) => {
+      .then((resData: any) => {
+        const data: Product[] = resData.products || resData;
         // Filter products based on category
         // Special case for "New Arrivals", we just show everything or latest items for demo
         let filtered = data;

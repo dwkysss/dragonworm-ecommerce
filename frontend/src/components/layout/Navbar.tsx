@@ -63,7 +63,7 @@ export default function Navbar() {
       <div className="container mx-auto px-4 flex items-center justify-between">
         {/* Left: Mobile Menu */}
         <div className="md:hidden flex items-center">
-          <button className="p-2 -ml-2" suppressHydrationWarning>
+          <button className="p-2 -ml-2" aria-label="Open Mobile Menu" suppressHydrationWarning>
             <Menu className="w-6 h-6" />
           </button>
         </div>
@@ -111,12 +111,13 @@ export default function Navbar() {
           <button 
             onClick={openSearch}
             className="p-2 hover:opacity-70 transition-opacity hidden md:block"
+            aria-label="Search Products"
             suppressHydrationWarning
           >
             <Search className="w-5 h-5" />
           </button>
           
-          <Link href={userRole === 'ADMIN' ? "/admin/dashboard" : "/profile"} className="p-2 hover:opacity-70 transition-opacity hidden md:block" title="Profile">
+          <Link href={userRole === 'ADMIN' ? "/admin/dashboard" : "/profile"} className="p-2 hover:opacity-70 transition-opacity hidden md:block" aria-label="User Profile" title="Profile">
             <User 
               className="w-5 h-5 transition-all" 
               fill={pathname.startsWith("/profile") ? "currentColor" : "none"} 
@@ -126,7 +127,7 @@ export default function Navbar() {
           
           {isLoggedIn && (
             <>
-              <Link href={userRole === 'ADMIN' ? "/admin/orders" : "/orders"} className="p-2 hover:opacity-70 transition-opacity hidden md:block" title="My Orders">
+              <Link href={userRole === 'ADMIN' ? "/admin/orders" : "/orders"} className="p-2 hover:opacity-70 transition-opacity hidden md:block" aria-label="My Orders" title="My Orders">
                 <Package 
                   className="w-5 h-5 transition-all" 
                   fill={pathname.startsWith("/orders") ? "currentColor" : "none"}
@@ -134,7 +135,7 @@ export default function Navbar() {
                 />
               </Link>
 
-              <Link href="/wishlist" className="p-2 hover:opacity-70 transition-opacity hidden md:block" title="Wishlist">
+              <Link href="/wishlist" className="p-2 hover:opacity-70 transition-opacity hidden md:block" aria-label="Wishlist" title="Wishlist">
                 <Heart 
                   className="w-5 h-5 transition-all" 
                   fill={pathname.startsWith("/wishlist") ? "currentColor" : "none"}
@@ -146,6 +147,7 @@ export default function Navbar() {
 
           <button 
             className="p-2 hover:opacity-70 transition-opacity relative"
+            aria-label="View Cart"
             onClick={openCart}
             suppressHydrationWarning
           >

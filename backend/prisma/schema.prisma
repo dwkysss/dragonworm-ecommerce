@@ -17,7 +17,9 @@ model Product {
   galleryImages String[] @default([])
   colors        String[] @default([])
   weight        Int      @default(500) // Default weight 500 grams
+  stock         Int      @default(100)
   sizeGuide     String?
+  isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   orderItems    OrderItem[]
@@ -65,6 +67,9 @@ model Order {
   user           User?       @relation(fields: [userId], references: [id])
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
+
+  @@index([userId])
+  @@index([status])
 }
 
 model OrderItem {
@@ -75,6 +80,9 @@ model OrderItem {
   price     Int
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([productId])
 }
 
 model WishlistItem {
@@ -97,6 +105,9 @@ model Review {
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
+  @@index([productId])
+  @@index([userId])
 }
 
 model Cart {
@@ -122,6 +133,8 @@ model CartItem {
   updatedAt DateTime @updatedAt
 
   @@unique([cartId, productId, size, color])
+  @@index([cartId])
+  @@index([productId])
 }
 
 model SiteConfig {

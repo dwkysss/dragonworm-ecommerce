@@ -4,6 +4,8 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { Reveal } from "@/components/ui/Reveal";
 
+import Image from "next/image";
+
 export default function FeaturedCategories() {
   const categories = [
     {
@@ -30,10 +32,12 @@ export default function FeaturedCategories() {
                   whileHover={{ scale: 1.05 }}
                   transition={{ duration: 0.6, ease: "easeOut" }}
                 >
-                  <img 
+                  <Image 
                     src={cat.image} 
                     alt={cat.title} 
-                    className="w-full h-full object-cover object-center"
+                    fill
+                    sizes="(max-width: 768px) 100vw, 50vw"
+                    className="object-cover object-center"
                   />
                 </motion.div>
                 <div className="absolute inset-0 bg-black/20 group-hover:bg-black/40 transition-colors duration-500 z-10"></div>

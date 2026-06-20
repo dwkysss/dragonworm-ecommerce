@@ -35,7 +35,7 @@ function ShopContent() {
         return res.json();
       })
       .then((data) => {
-        setProducts(data);
+        setProducts(data.products || data);
         setLoading(false);
       })
       .catch((err) => {

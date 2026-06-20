@@ -27,6 +27,7 @@ export default function ProductForm({ initialData, productId, isEdit }: ProductF
     galleryImages: [] as string[],
     colors: [] as string[],
     sizeGuide: "",
+    stock: "100",
   });
   const [discountType, setDiscountType] = useState<"none" | "nominal" | "percentage">("none");
   const [discountValue, setDiscountValue] = useState("");
@@ -42,6 +43,7 @@ export default function ProductForm({ initialData, productId, isEdit }: ProductF
         galleryImages: initialData.galleryImages || [],
         colors: initialData.colors || [],
         sizeGuide: initialData.sizeGuide || "",
+        stock: initialData.stock !== undefined ? initialData.stock.toString() : "100",
       });
       if (initialData.discountPrice && initialData.price) {
         setDiscountType("nominal");
@@ -155,6 +157,7 @@ export default function ProductForm({ initialData, productId, isEdit }: ProductF
           price: parseInt(formData.price),
           discountPrice: computedDiscountPrice,
           sizeGuide: sizeGuideUrl,
+          stock: parseInt(formData.stock) || 0,
         }),
       });
 
@@ -185,7 +188,7 @@ export default function ProductForm({ initialData, productId, isEdit }: ProductF
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-3 gap-6">
         <div>
           <label className="block text-sm font-medium text-gray-700">Price (Rp)</label>
           <input
@@ -193,6 +196,17 @@ export default function ProductForm({ initialData, productId, isEdit }: ProductF
             required
             value={formData.price}
             onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+            className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-black focus:border-black sm:text-sm"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700">Stock</label>
+          <input
+            type="number"
+            required
+            value={formData.stock}
+            onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
             className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-black focus:border-black sm:text-sm"
           />
         </div>

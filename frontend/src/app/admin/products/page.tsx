@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, Edit, Trash2 } from "lucide-react";
+import { Plus, Edit, Trash2, Archive, RotateCcw } from "lucide-react";
 import { toast } from "react-hot-toast";
 import TableSkeleton from "@/components/ui/TableSkeleton";
 
@@ -17,12 +17,12 @@ export default function AdminProductsPage() {
   const fetchProducts = async () => {
     try {
       const token = localStorage.getItem("admin_token");
-      const res = await fetch("http://localhost:5000/api/products", {
+      const res = await fetch("http://localhost:5000/api/products?all=true", {
         // Technically GET /api/products doesn't need auth, but good practice if it did.
         // The backend GET /api/products is public though.
       });
       const data = await res.json();
-      setProducts(data);
+      setProducts(data.products || data);
     } catch (error) {
       console.error("Failed to fetch products:", error);
       toast.error("Failed to fetch products.");
@@ -31,26 +31,30 @@ export default function AdminProductsPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this product?")) return;
+  const handleToggleActive = async (id: string, isActive: boolean) => {
+    const action = isActive ? "archive" : "restore";
+    if (!confirm(`Are you sure you want to ${action} this product?`)) return;
     
     try {
-      const token = localStorage.getItem("admin_token");
-      const res = await fetch(`http://localhost:5000/api/products/${id}`, {
-        method: "DELETE",
+      const token = localStorage.getItem("admin_token") || localStorage.getItem("token");
+      const url = `http://localhost:5000/api/products/${id}${isActive ? '' : '/restore'}`;
+      const method = isActive ? "DELETE" : "PUT";
+      
+      const res = await fetch(url, {
+        method,
         headers: {
           "Authorization": `Bearer ${token}`
         }
       });
       if (res.ok) {
-        toast.success("Product deleted successfully");
+        toast.success(`Product ${action}d successfully`);
         fetchProducts(); // refresh list
       } else {
-        toast.error("Failed to delete product");
+        toast.error(`Failed to ${action} product`);
       }
     } catch (error) {
-      console.error("Failed to delete product:", error);
-      toast.error("Failed to delete product");
+      console.error(`Failed to ${action} product:`, error);
+      toast.error(`Failed to ${action} product`);
     }
   };
 
@@ -95,6 +99,9 @@ export default function AdminProductsPage() {
               <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                 Price
               </th>
+              <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                Status
+              </th>
               <th scope="col" className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
                 Actions
               </th>
@@ -121,13 +128,24 @@ export default function AdminProductsPage() {
                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                   Rp {product.price.toLocaleString("id-ID")}
                 </td>
+                <td className="px-6 py-4 whitespace-nowrap">
+                  <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${product.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'}`}>
+                    {product.isActive ? 'Active' : 'Archived'}
+                  </span>
+                </td>
                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                   <Link href={`/admin/products/${product.id}/edit`} className="text-blue-600 hover:text-blue-900 mr-4">
                     <Edit className="w-4 h-4 inline" />
                   </Link>
-                  <button onClick={() => handleDelete(product.id)} className="text-red-600 hover:text-red-900">
-                    <Trash2 className="w-4 h-4 inline" />
-                  </button>
+                  {product.isActive ? (
+                    <button onClick={() => handleToggleActive(product.id, true)} className="text-red-600 hover:text-red-900" title="Archive">
+                      <Archive className="w-4 h-4 inline" />
+                    </button>
+                  ) : (
+                    <button onClick={() => handleToggleActive(product.id, false)} className="text-green-600 hover:text-green-900" title="Restore">
+                      <RotateCcw className="w-4 h-4 inline" />
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

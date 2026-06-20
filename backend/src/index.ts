@@ -13,7 +13,91 @@ import axios from 'axios';
 import nodemailer from 'nodemailer';
 import { OAuth2Client } from 'google-auth-library';
 import cron from 'node-cron';
+import Redis from 'ioredis';
+import { Queue, Worker } from 'bullmq';
+import { RedisStore } from 'rate-limit-redis';
 const midtransClient = require('midtrans-client');
+
+dotenv.config();
+
+// --- DATABASE SETUP ---
+const connectionString = `${process.env.DATABASE_URL}`;
+const pool = new Pool({ connectionString });
+const adapter = new PrismaPg(pool);
+const prisma = new PrismaClient({ adapter });
+
+// --- EXPRESS SETUP ---
+const PORT = process.env.PORT || 5000;
+const app = express();
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || 'placeholder');
+
+// --- REDIS SETUP ---
+const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
+const redisClient = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
+
+redisClient.on('connect', () => console.log('Redis Connected Successfully 🚀'));
+redisClient.on('error', (err) => console.error('Redis Connection Error:', err));
+
+// --- BULLMQ QUEUE SETUP ---
+const emailQueue = new Queue('emailQueue', { connection: redisClient as any });
+
+// --- CACHING MIDDLEWARE ---
+const cacheMiddleware = (ttlSeconds: number) => {
+  return async (req: Request, res: Response, next: express.NextFunction) => {
+    if (req.method !== 'GET') return next();
+    
+    const key = `cache:${req.originalUrl || req.url}`;
+    try {
+      const cachedResponse = await redisClient.get(key);
+      if (cachedResponse) {
+        return res.json(JSON.parse(cachedResponse));
+      } else {
+        const originalJson = res.json.bind(res);
+        res.json = (body: any) => {
+          redisClient.setex(key, ttlSeconds, JSON.stringify(body));
+          return originalJson(body);
+        };
+        next();
+      }
+    } catch (err) {
+      console.error("Redis Cache Error:", err);
+      next(); 
+    }
+  };
+};
+
+// --- SECURITY MIDDLEWARES ---
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(cookieParser());
+app.use(cors({
+  origin: process.env.FRONTEND_URL || ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002'],
+  credentials: true,
+}));
+app.use(express.json());
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, 
+  max: 10, 
+  message: { error: 'Terlalu banyak percobaan login/register, silakan coba lagi setelah 15 menit.' },
+  standardHeaders: true, 
+  legacyHeaders: false,
+  store: new RedisStore({
+    sendCommand: (...args: string[]) => redisClient.call(args[0], ...args.slice(1)) as any,
+  }),
+});
+
+const JWT_SECRET = process.env.JWT_SECRET || 'dragonworm-secret-key-123';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@dragonworm.com';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+
+// --- EMAIL TRANSPORTER ---
+const transporter = nodemailer.createTransport({
+  service: 'gmail',
+  auth: {
+    user: process.env.EMAIL_USER || '',
+    pass: process.env.EMAIL_PASS || ''
+  }
+});
 
 // --- EMAIL TEMPLATES ---
 const getEmailTemplate = (title: string, bodyHTML: string, buttonText?: string, buttonUrl?: string) => {
@@ -58,84 +142,70 @@ const getEmailTemplate = (title: string, bodyHTML: string, buttonText?: string, 
   `;
 };
 
+// --- EMAIL QUEUE FUNCTIONS ---
 const sendNotificationEmail = async (email: string, subject: string, title: string, bodyHTML: string, buttonText?: string, buttonUrl?: string) => {
-  const html = getEmailTemplate(title, bodyHTML, buttonText, buttonUrl);
-  const mailOptions = {
-    from: `"DragonWorm" <${process.env.EMAIL_USER}>`,
-    to: email,
-    subject: subject,
-    html: html
-  };
-  try {
-    await transporter.sendMail(mailOptions);
-    console.log(`[EMAIL] Successfully sent "${subject}" to ${email}`);
-  } catch (error) {
-    console.error(`[EMAIL] Failed to send "${subject}" to ${email}:`, error);
-  }
+  await emailQueue.add('send-notification', { email, subject, title, bodyHTML, buttonText, buttonUrl });
+  console.log(`[EMAIL QUEUE] Queued notification email for ${email} - Subject: ${subject}`);
 };
-
-
-dotenv.config();
-
-const connectionString = `${process.env.DATABASE_URL}`;
-const pool = new Pool({ connectionString });
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
-const PORT = process.env.PORT || 5000;
-const app = express();
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || 'placeholder');
-
-// Security Middlewares
-app.use(helmet({ crossOriginResourcePolicy: false }));
-app.use(cookieParser());
-app.use(cors({
-  origin: process.env.FRONTEND_URL || ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:3002'],
-  credentials: true,
-}));
-app.use(express.json());
-
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // Limit each IP to 10 requests per `window` (here, per 15 minutes)
-  message: { error: 'Terlalu banyak percobaan login/register, silakan coba lagi setelah 15 menit.' },
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-});
-
-const JWT_SECRET = process.env.JWT_SECRET || 'dragonworm-secret-key-123';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@dragonworm.com';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
-
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER || '',
-    pass: process.env.EMAIL_PASS || ''
-  }
-});
 
 const sendOTPEmail = async (email: string, otp: string) => {
-  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-    console.log(`\n=========================================\n[DUMMY EMAIL] OTP for ${email} is: ${otp}\n=========================================\n`);
-    return;
-  }
-  
-  const mailOptions = {
-    from: `"DragonWorm" <${process.env.EMAIL_USER}>`,
-    to: email,
-    subject: 'Your Login/Register OTP Code',
-    text: `Your DragonWorm OTP code is: ${otp}. It will expire in 5 minutes.`
-  };
-  
-  try {
-    await transporter.sendMail(mailOptions);
-    // ALWAYS print to terminal for development, even if email sends successfully
-    console.log(`\n=========================================\n[DEVELOPMENT] OTP for ${email} is: ${otp}\n=========================================\n`);
-  } catch (error) {
-    console.error("Failed to send OTP email:", error);
-    console.log(`\n=========================================\n[DUMMY EMAIL] OTP for ${email} is: ${otp}\n=========================================\n`);
-  }
+  await emailQueue.add('send-otp', { email, otp });
+  console.log(`[EMAIL QUEUE] Queued OTP email for ${email}`);
 };
+
+// --- BULLMQ EMAIL WORKER ---
+const emailWorker = new Worker('emailQueue', async job => {
+  if (job.name === 'send-notification') {
+    const { email, subject, title, bodyHTML, buttonText, buttonUrl } = job.data;
+    const html = getEmailTemplate(title, bodyHTML, buttonText, buttonUrl);
+    const mailOptions = {
+      from: `"DragonWorm" <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject: subject,
+      html: html
+    };
+    
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    try {
+      await transporter.sendMail(mailOptions);
+      console.log(`[EMAIL WORKER] Successfully sent "${subject}" to ${email}`);
+    } catch (error) {
+      console.error(`[EMAIL WORKER] Failed to send "${subject}" to ${email}:`, error);
+      throw error; 
+    }
+  } else if (job.name === 'send-otp') {
+    const { email, otp } = job.data;
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+      console.log(`\n=========================================\n[DUMMY EMAIL WORKER] OTP for ${email} is: ${otp}\n=========================================\n`);
+      return;
+    }
+    
+    const mailOptions = {
+      from: `"DragonWorm" <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject: 'Your Login/Register OTP Code',
+      text: `Your DragonWorm OTP code is: ${otp}. It will expire in 5 minutes.`
+    };
+    
+    try {
+      await transporter.sendMail(mailOptions);
+      console.log(`\n=========================================\n[DEVELOPMENT WORKER] OTP for ${email} is: ${otp}\n=========================================\n`);
+    } catch (error) {
+      console.error("[EMAIL WORKER] Failed to send OTP email:", error);
+      console.log(`\n=========================================\n[DUMMY EMAIL WORKER] OTP for ${email} is: ${otp}\n=========================================\n`);
+      throw error;
+    }
+  }
+}, { connection: redisClient as any });
+
+emailWorker.on('completed', job => {
+  console.log(`[BULLMQ] Job ${job.id} has completed!`);
+});
+
+emailWorker.on('failed', (job, err) => {
+  console.error(`[BULLMQ] Job ${job?.id} has failed with ${err.message}`);
+});
 
 const initializeAdmin = async () => {
   try {
@@ -438,18 +508,63 @@ app.put('/api/admin/settings', authenticateToken, async (req: Request, res: Resp
 });
 
 // API Route: Get all products
-app.get('/api/products', async (req: Request, res: Response) => {
+app.get('/api/products', cacheMiddleware(3600), async (req: Request, res: Response) => {
   try {
-    const products = await prisma.product.findMany();
-    res.json(products);
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 50; // default to 50 for now to not break too many things
+    const all = req.query.all === 'true';
+    const skip = (page - 1) * limit;
+
+    const whereClause: any = {};
+    if (!all) {
+      whereClause.isActive = true;
+    }
+
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({ where: whereClause, skip, take: limit }),
+      prisma.product.count({ where: whereClause })
+    ]);
+
+    res.json({
+      products,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) }
+    });
   } catch (error) {
     console.error("Error fetching products:", error);
     res.status(500).json({ error: "Failed to fetch products" });
   }
 });
 
+// API Route: Search products
+app.get('/api/products/search', cacheMiddleware(3600), async (req: Request, res: Response) => {
+  try {
+    const q = req.query.q as string;
+    if (!q) return res.json({ products: [], meta: { total: 0 } });
+
+    const products = await prisma.product.findMany({
+      where: {
+        isActive: true,
+        OR: [
+          { name: { contains: q, mode: 'insensitive' } },
+          { category: { contains: q, mode: 'insensitive' } },
+          { description: { contains: q, mode: 'insensitive' } }
+        ]
+      },
+      take: 20
+    });
+
+    res.json({
+      products,
+      meta: { total: products.length }
+    });
+  } catch (error) {
+    console.error("Error searching products:", error);
+    res.status(500).json({ error: "Failed to search products" });
+  }
+});
+
 // API Route: Get single product
-app.get('/api/products/:id', async (req: Request, res: Response) => {
+app.get('/api/products/:id', cacheMiddleware(3600), async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
     const product = await prisma.product.findUnique({
@@ -470,10 +585,12 @@ app.get('/api/products/:id', async (req: Request, res: Response) => {
 // API Route: Create a new product
 app.post('/api/products', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const { name, price, discountPrice, category, description, image, galleryImages, colors, sizeGuide } = req.body;
+    const { name, price, discountPrice, category, description, image, galleryImages, colors, sizeGuide, stock } = req.body;
     const product = await prisma.product.create({
-      data: { name, price: Number(price), discountPrice: discountPrice ? Number(discountPrice) : null, category, description, image, galleryImages: galleryImages || [], colors: colors || [], sizeGuide }
+      data: { name, price: Number(price), discountPrice: discountPrice ? Number(discountPrice) : null, category, description, image, galleryImages: galleryImages || [], colors: colors || [], sizeGuide, stock: stock !== undefined ? Number(stock) : 100 }
     });
+    const keys = await redisClient.keys('cache:/api/products*');
+    if (keys.length > 0) await redisClient.del(...keys);
     res.status(201).json(product);
   } catch (error) {
     console.error("Error creating product:", error);
@@ -485,11 +602,13 @@ app.post('/api/products', authenticateToken, async (req: Request, res: Response)
 app.put('/api/products/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
-    const { name, price, discountPrice, category, description, image, galleryImages, colors, sizeGuide } = req.body;
+    const { name, price, discountPrice, category, description, image, galleryImages, colors, sizeGuide, stock } = req.body;
     const product = await prisma.product.update({
       where: { id },
-      data: { name, price: Number(price), discountPrice: discountPrice ? Number(discountPrice) : null, category, description, image, galleryImages: galleryImages || [], colors: colors || [], sizeGuide }
+      data: { name, price: Number(price), discountPrice: discountPrice ? Number(discountPrice) : null, category, description, image, galleryImages: galleryImages || [], colors: colors || [], sizeGuide, stock: stock !== undefined ? Number(stock) : undefined }
     });
+    const keys = await redisClient.keys('cache:/api/products*');
+    if (keys.length > 0) await redisClient.del(...keys);
     res.json(product);
   } catch (error) {
     console.error("Error updating product:", error);
@@ -497,17 +616,37 @@ app.put('/api/products/:id', authenticateToken, async (req: Request, res: Respon
   }
 });
 
-// API Route: Delete a product
+// API Route: Delete a product (Soft Delete / Archive)
 app.delete('/api/products/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
-    await prisma.product.delete({
-      where: { id }
+    await prisma.product.update({
+      where: { id },
+      data: { isActive: false }
     });
-    res.json({ message: "Product deleted successfully" });
+    const keys = await redisClient.keys('cache:/api/products*');
+    if (keys.length > 0) await redisClient.del(...keys);
+    res.json({ message: "Product archived successfully" });
   } catch (error) {
-    console.error("Error deleting product:", error);
-    res.status(500).json({ error: "Failed to delete product" });
+    console.error("Error archiving product:", error);
+    res.status(500).json({ error: "Failed to archive product" });
+  }
+});
+
+// API Route: Restore an archived product
+app.put('/api/products/:id/restore', authenticateToken, async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    await prisma.product.update({
+      where: { id },
+      data: { isActive: true }
+    });
+    const keys = await redisClient.keys('cache:/api/products*');
+    if (keys.length > 0) await redisClient.del(...keys);
+    res.json({ message: "Product restored successfully" });
+  } catch (error) {
+    console.error("Error restoring product:", error);
+    res.status(500).json({ error: "Failed to restore product" });
   }
 });
 
@@ -516,10 +655,35 @@ app.post('/api/orders', async (req: Request, res: Response) => {
   try {
     const { customerName, email, phone, address, items, userId, shippingMethod, shippingCost } = req.body;
     
+    // Idempotency check to prevent double-checkout
+    const idempotencyKey = `checkout_lock:${email}`;
+    const isLocked = await redisClient.get(idempotencyKey);
+    if (isLocked) {
+      return res.status(429).json({ error: "Terlalu banyak permintaan checkout. Mohon tunggu beberapa detik." });
+    }
+    await redisClient.setex(idempotencyKey, 5, 'locked');
+    
     // items should be an array of { productId, quantity, price }
-    // calculate totalAmount
+    // Verify stock first
+    for (const item of items) {
+      const product = await prisma.product.findUnique({ where: { id: item.productId } });
+      if (!product) {
+        await redisClient.del(idempotencyKey);
+        return res.status(404).json({ error: `Produk tidak ditemukan.` });
+      }
+      if (product.stock < item.quantity) {
+        await redisClient.del(idempotencyKey);
+        return res.status(400).json({ error: `Stok tidak mencukupi untuk ${product.name}. Tersisa: ${product.stock}` });
+      }
+    }
+
+    // calculate totalAmount and decrease stock
     let totalItemsAmount = 0;
     for (const item of items) {
+      await prisma.product.update({
+        where: { id: item.productId },
+        data: { stock: { decrement: item.quantity } }
+      });
       totalItemsAmount += item.price * item.quantity;
     }
     
@@ -637,10 +801,21 @@ app.post('/api/webhooks/midtrans', async (req: Request, res: Response) => {
 
       if (updateStatus) {
         // Update database order status
-        await prisma.order.update({
+        const updatedOrderWebhook = await prisma.order.update({
           where: { id: order_id },
-          data: { status: updateStatus }
+          data: { status: updateStatus },
+          include: { items: true }
         });
+        
+        // Restore stock if cancelled/expired from Midtrans
+        if (updateStatus === "CANCELLED") {
+          for (const item of updatedOrderWebhook.items) {
+            await prisma.product.update({
+              where: { id: item.productId },
+              data: { stock: { increment: item.quantity } }
+            });
+          }
+        }
         console.log(`[WEBHOOK] Order ${order_id} status updated to ${updateStatus}`);
       }
       
@@ -697,8 +872,17 @@ app.put('/api/orders/:id/cancel', authenticateToken, async (req: Request, res: R
 
     const updatedOrder = await prisma.order.update({
       where: { id },
-      data: { status: "CANCELLED" }
+      data: { status: "CANCELLED" },
+      include: { items: true }
     });
+
+    // Restore stock
+    for (const item of updatedOrder.items) {
+      await prisma.product.update({
+        where: { id: item.productId },
+        data: { stock: { increment: item.quantity } }
+      });
+    }
 
     return res.json(updatedOrder);
   } catch (error) {
@@ -715,18 +899,30 @@ app.get('/api/my-orders', authenticateToken, async (req: Request, res: Response)
       return res.status(400).json({ error: "Invalid user session" });
     }
 
-    const orders = await prisma.order.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        items: {
-          include: {
-            product: true
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 20;
+    const skip = (page - 1) * limit;
+
+    const [orders, total] = await Promise.all([
+      prisma.order.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          items: {
+            include: {
+              product: true
+            }
           }
-        }
-      }
+        },
+        skip, take: limit
+      }),
+      prisma.order.count({ where: { userId: user.id } })
+    ]);
+
+    res.json({
+      orders,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) }
     });
-    res.json(orders);
   } catch (error) {
     console.error("Error fetching my orders:", error);
     res.status(500).json({ error: "Failed to fetch orders" });
@@ -736,17 +932,29 @@ app.get('/api/my-orders', authenticateToken, async (req: Request, res: Response)
 // API Route: Get all orders (Admin)
 app.get('/api/orders', authenticateToken, async (req: Request, res: Response) => {
   try {
-    const orders = await prisma.order.findMany({
-      orderBy: { createdAt: 'desc' },
-      include: {
-        items: {
-          include: {
-            product: true
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 20;
+    const skip = (page - 1) * limit;
+
+    const [orders, total] = await Promise.all([
+      prisma.order.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          items: {
+            include: {
+              product: true
+            }
           }
-        }
-      }
+        },
+        skip, take: limit
+      }),
+      prisma.order.count()
+    ]);
+
+    res.json({
+      orders,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) }
     });
-    res.json(orders);
   } catch (error) {
     console.error("Error fetching orders:", error);
     res.status(500).json({ error: "Failed to fetch orders" });
@@ -1647,7 +1855,7 @@ app.delete('/api/cart', authenticateToken, async (req: Request, res: Response) =
 
 // --- SITE CONFIG API ROUTES ---
 // API Route: Get Hero Banner Config
-app.get('/api/config/hero', async (req: Request, res: Response) => {
+app.get('/api/config/hero', cacheMiddleware(86400), async (req: Request, res: Response) => {
   try {
     let config = await prisma.siteConfig.findUnique({ where: { id: "hero-banner" } });
     if (!config) {
@@ -1705,6 +1913,7 @@ app.put('/api/config/hero', authenticateToken, async (req: Request, res: Respons
       }
     });
 
+    await redisClient.del('cache:/api/config/hero');
     res.json(updatedConfig);
   } catch (error) {
     console.error("Error updating hero config:", error);
@@ -1715,7 +1924,7 @@ app.put('/api/config/hero', authenticateToken, async (req: Request, res: Respons
 // --- COLLECTIONS API ROUTES ---
 
 // Get all collections
-app.get('/api/collections', async (req: Request, res: Response) => {
+app.get('/api/collections', cacheMiddleware(3600), async (req: Request, res: Response) => {
   try {
     const collections = await prisma.collection.findMany({
       orderBy: { createdAt: 'asc' }
@@ -1754,6 +1963,7 @@ app.post('/api/collections', authenticateToken, async (req: Request, res: Respon
       }
     });
 
+    await redisClient.del('cache:/api/collections');
     res.status(201).json(collection);
   } catch (error) {
     console.error("Error creating collection:", error);
@@ -1775,6 +1985,7 @@ app.put('/api/collections/:id', authenticateToken, async (req: Request, res: Res
       data: { title, subtitle, description, imageUrl, color, isActive }
     });
 
+    await redisClient.del('cache:/api/collections');
     res.json(collection);
   } catch (error) {
     console.error("Error updating collection:", error);
@@ -1791,6 +2002,7 @@ app.delete('/api/collections/:id', authenticateToken, async (req: Request, res: 
     const id = req.params.id as string;
     await prisma.collection.delete({ where: { id } });
 
+    await redisClient.del('cache:/api/collections');
     res.json({ message: "Collection deleted successfully" });
   } catch (error) {
     console.error("Error deleting collection:", error);

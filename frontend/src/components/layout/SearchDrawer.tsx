@@ -18,43 +18,40 @@ export default function SearchDrawer() {
   const isOpen = useSearchStore((state) => state.isOpen);
   const closeSearch = useSearchStore((state) => state.closeSearch);
   const [query, setQuery] = useState("");
-  const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [suggestions, setSuggestions] = useState<Product[]>([]);
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch all products when drawer opens
+  // Focus input when opened
   useEffect(() => {
     if (isOpen) {
       setTimeout(() => {
         inputRef.current?.focus();
       }, 100);
-      
-      if (allProducts.length === 0) {
-        fetch("http://localhost:5000/api/products")
-          .then(res => res.json())
-          .then(data => setAllProducts(data))
-          .catch(err => console.error("Failed to load products for search", err));
-      }
     } else {
       setQuery("");
       setSuggestions([]);
     }
   }, [isOpen]);
 
-  // Update suggestions when query changes
+  // Update suggestions when query changes using backend search API
   useEffect(() => {
     if (query.trim().length > 1) {
-      const lowerQuery = query.toLowerCase();
-      const filtered = allProducts.filter(p => 
-        p.name.toLowerCase().includes(lowerQuery) || 
-        p.category.toLowerCase().includes(lowerQuery)
-      ).slice(0, 4); // Limit to 4 suggestions
-      setSuggestions(filtered);
+      const delayDebounceFn = setTimeout(() => {
+        fetch(`http://localhost:5000/api/products/search?q=${encodeURIComponent(query)}`)
+          .then(res => res.json())
+          .then(resData => {
+            const data = resData.products || resData;
+            setSuggestions(data.slice(0, 4));
+          })
+          .catch(err => console.error("Search failed", err));
+      }, 300);
+
+      return () => clearTimeout(delayDebounceFn);
     } else {
       setSuggestions([]);
     }
-  }, [query, allProducts]);
+  }, [query]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

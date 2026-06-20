@@ -40,7 +40,8 @@ export default async function ProductDetailPage({ params }: PageProps) {
   try {
     const res = await fetch(`http://localhost:5000/api/products`, { cache: "no-store" });
     if (res.ok) {
-      const allProducts = await res.json();
+      const resData = await res.json();
+      const allProducts = resData.products || resData;
       recommendedProducts = allProducts.filter((p: any) => p.id !== id).slice(0, 4);
     }
   } catch (error) {

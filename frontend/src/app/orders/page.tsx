@@ -63,7 +63,7 @@ export default function OrdersPage() {
         return res.json();
       })
       .then(data => {
-        setOrders(data);
+        setOrders(data.orders || data);
         setLoading(false);
       })
       .catch(err => {

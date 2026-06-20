@@ -20,20 +20,14 @@ function SearchContent() {
 
   useEffect(() => {
     setLoading(true);
-    fetch("http://localhost:5000/api/products")
+    fetch(`http://localhost:5000/api/products/search?q=${encodeURIComponent(query)}`)
       .then((res) => {
         if (!res.ok) throw new Error("Failed to fetch");
         return res.json();
       })
-      .then((data: Product[]) => {
-        // Deep search including description
-        const filtered = data.filter((p) => {
-          const q = query.toLowerCase();
-          return p.name.toLowerCase().includes(q) || 
-                 p.category.toLowerCase().includes(q) ||
-                 (p.description && p.description.toLowerCase().includes(q));
-        });
-        setProducts(filtered);
+      .then((resData) => {
+        const data = resData.products || resData;
+        setProducts(data);
         setLoading(false);
       })
       .catch((err) => {

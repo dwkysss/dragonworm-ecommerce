@@ -19,10 +19,12 @@ export default function ProductGalleryClient({ mainImage, galleryImages, product
     <div className="flex flex-col gap-4">
       {/* Main Image View */}
       <div className="relative aspect-[3/4] w-full bg-gray-100 overflow-hidden">
-        <img 
-          src={activeImage} 
+        <Image 
+          src={activeImage || "/placeholder.jpg"} 
           alt={productName} 
-          className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-300"
+          fill
+          sizes="(max-width: 768px) 100vw, 50vw"
+          className="object-cover object-center transition-opacity duration-300"
         />
       </div>
 
@@ -37,10 +39,12 @@ export default function ProductGalleryClient({ mainImage, galleryImages, product
                 activeImage === imgUrl ? "border-black opacity-100" : "border-transparent opacity-70 hover:opacity-100 hover:border-black"
               }`}
             >
-              <img 
-                src={imgUrl} 
+              <Image 
+                src={imgUrl || "/placeholder.jpg"} 
                 alt={`${productName} view ${idx + 1}`} 
-                className="absolute inset-0 w-full h-full object-cover object-center"
+                fill
+                sizes="(max-width: 768px) 25vw, 10vw"
+                className="object-cover object-center"
               />
             </div>
           ))}

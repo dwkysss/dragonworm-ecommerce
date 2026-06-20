@@ -158,8 +158,8 @@ export default function ProfilePage() {
     })
       .then(res => res.json())
       .then(data => {
-        if (Array.isArray(data)) {
-          setOrders(data);
+        if (data && (data.orders || Array.isArray(data))) {
+          setOrders(data.orders || data);
         } else {
           setOrders([]);
           console.error("Failed to fetch orders, got:", data);

@@ -8,6 +8,8 @@ import { ShoppingBag, Heart } from "lucide-react";
 
 import { toast } from "react-hot-toast";
 
+import Image from "next/image";
+
 export default function ProductCard({ product }: { product: Product }) {
   const addItem = useCartStore((state) => state.addItem);
   const openCart = useCartStore((state) => state.openCart);
@@ -30,10 +32,12 @@ export default function ProductCard({ product }: { product: Product }) {
   return (
     <Link href={`/products/${product.id}`} className="group block active:scale-[0.98] active:opacity-90 transition-all duration-200">
       <div className="relative aspect-[3/4] bg-gray-100 overflow-hidden rounded-sm mb-4">
-        <motion.img 
-          src={product.image} 
+        <Image 
+          src={product.image || "/placeholder.jpg"} 
           alt={product.name} 
-          className="object-cover w-full h-full transition-transform duration-700 group-hover:scale-110"
+          fill
+          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+          className="object-cover transition-transform duration-700 group-hover:scale-110"
         />
         {/* Quick Add Overlay */}
         <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-center pb-6">
@@ -47,6 +51,7 @@ export default function ProductCard({ product }: { product: Product }) {
         {/* Wishlist Button */}
         <button 
           onClick={handleWishlist}
+          aria-label={isWished ? "Remove from Wishlist" : "Add to Wishlist"}
           className="absolute top-2 left-2 w-10 h-10 rounded-full bg-white/80 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 hover:bg-white z-10"
         >
           <Heart className={`w-5 h-5 ${isWished ? "fill-red-500 text-red-500" : "text-black"}`} />
